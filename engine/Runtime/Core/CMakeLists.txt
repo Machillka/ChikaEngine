@@ -18,8 +18,18 @@ target_include_directories(${TARGET_NAME}
 
 target_link_libraries(${TARGET_NAME}
     PUBLIC
-        ChikaThirdParty
+        # Public headers expose fmt (log_system.h), nlohmann json (serialization
+        # archives) and pybind11 headers (ScriptBindingRegistry.h).
+        fmt::fmt
+        nlohmann_json
+        pybind11::pybind11
 )
+
+# pybind11 is header-only here, so libpython must not be pulled into every
+# consumer: CPython's pyconfig.h emits an MSVC auto-link pragma unless
+# Py_NO_LINK_LIB is defined. Targets that actually embed Python link
+# pybind11::embed explicitly (see ChikaScripts).
+target_compile_definitions(${TARGET_NAME} PUBLIC Py_NO_LINK_LIB)
 
 reflection_generator(${TARGET_NAME})
 

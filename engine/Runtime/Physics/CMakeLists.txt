@@ -20,7 +20,7 @@ target_link_libraries(${TARGET_NAME}
     PUBLIC
         ChikaCore
     PRIVATE
-        ChikaThirdParty
+        Jolt
 )
 
 reflection_generator(${TARGET_NAME})

@@ -19,12 +19,13 @@ target_include_directories(${TARGET_NAME}
 
 target_link_libraries(${TARGET_NAME}
     PUBLIC
-        ChikaThirdParty
         ChikaCore
         ChikaProfiler
         ChikaRender
         ChikaResource
         ChikaPhysics
+        # ScriptComponent.h and Scene instantiate pybind11 types/runtime calls.
+        pybind11::embed
 )
 
 reflection_generator(${TARGET_NAME})

@@ -1,60 +1,85 @@
 set(THIRD_PARTY_PATH "${ENGINE_ROOT_DIR}/ThirdParty")
-set(TARGET_NAME "ChikaThirdParty")
+set(VENDOR_PATH "${THIRD_PARTY_PATH}/vendor")
+
+include(${ENGINE_ROOT_DIR}/cmake/CPM.cmake)
+
+# ---------------------------------------------------------------------------
+# Medium / large dependencies managed via CPM.cmake (pinned commit tags,
+# cached via CPM_SOURCE_CACHE).
+# ---------------------------------------------------------------------------
 
 # GLFW
-set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "Build GLFW examples" FORCE)
-set(GLFW_BUILD_TESTS OFF CACHE BOOL "Build GLFW tests" FORCE)
-set(GLFW_BUILD_DOCS OFF CACHE BOOL "Build GLFW docs" FORCE)
-set(GLFW_INSTALL OFF CACHE BOOL "Generate GLFW install target" FORCE)
-add_subdirectory(${THIRD_PARTY_PATH}/glfw)
+CPMAddPackage(
+    NAME glfw
+    GITHUB_REPOSITORY glfw/glfw
+    GIT_TAG dbadda26835ec5089ef922e6c290bcf58cf12056
+    OPTIONS
+        "GLFW_BUILD_EXAMPLES OFF"
+        "GLFW_BUILD_TESTS OFF"
+        "GLFW_BUILD_DOCS OFF"
+        "GLFW_INSTALL OFF"
+)
 
-# Vulkan
-find_package(Vulkan REQUIRED)
-add_subdirectory(${THIRD_PARTY_PATH}/VulkanMemoryAllocator)
+# Vulkan-Headers (no Vulkan SDK required at configure/build time)
+CPMAddPackage(
+    NAME Vulkan-Headers
+    GITHUB_REPOSITORY KhronosGroup/Vulkan-Headers
+    GIT_TAG ad9ce1235e88dc09287e19171dfac384db8ec32c
+    OPTIONS
+        "VULKAN_HEADERS_ENABLE_TESTS OFF"
+        "VULKAN_HEADERS_ENABLE_INSTALL OFF"
+        "VULKAN_HEADERS_ENABLE_MODULE OFF"
+)
 
 # ImGui is an Editor-only dependency. Standalone Game builds do not configure
 # or inherit it through the shared runtime third-party interface.
 if(CHIKA_BUILD_EDITOR)
+    CPMAddPackage(
+        NAME imgui
+        GITHUB_REPOSITORY ocornut/imgui
+        GIT_TAG f89ef40cb2d0dda03702a9126af11163521f4b2c
+        DOWNLOAD_ONLY YES
+    )
     include(${THIRD_PARTY_PATH}/imgui.cmake)
 endif()
 
 # fmt
-set(FMT_DOC OFF CACHE BOOL "Generate fmt docs" FORCE)
-set(FMT_TEST OFF CACHE BOOL "Generate fmt tests" FORCE)
-set(FMT_INSTALL OFF CACHE BOOL "Generate fmt install target" FORCE)
-add_subdirectory(${THIRD_PARTY_PATH}/fmt)
-
-# json
-add_library(nlohmann_json INTERFACE)
-target_include_directories(nlohmann_json INTERFACE ${THIRD_PARTY_PATH}/json/include)
-
-# obj loader
-add_subdirectory(${THIRD_PARTY_PATH}/objloader)
-
-# stb
-add_library(stb INTERFACE)
-target_include_directories(stb INTERFACE ${THIRD_PARTY_PATH}/stb)
+CPMAddPackage(
+    NAME fmt
+    GITHUB_REPOSITORY fmtlib/fmt
+    GIT_TAG a9ea225cadc2ad0d0620ddd458310b24d2a1b4b8
+    OPTIONS
+        "FMT_DOC OFF"
+        "FMT_TEST OFF"
+        "FMT_INSTALL OFF"
+)
 
 # TinyEXR v3
 # The upstream CMakeLists is only intended for compile tests and changes global
 # compiler settings, so ChikaEngine owns the minimal library target here.
+CPMAddPackage(
+    NAME tinyexr
+    GITHUB_REPOSITORY syoyo/tinyexr
+    GIT_TAG 6f470c9ab24bf3992bc512ce07e8ecb00d9bf105
+    DOWNLOAD_ONLY YES
+)
 file(GLOB TINYEXR_V3_SOURCES CONFIGURE_DEPENDS
-    "${THIRD_PARTY_PATH}/tinyexr/src/*.c"
+    "${tinyexr_SOURCE_DIR}/src/*.c"
 )
 list(FILTER TINYEXR_V3_SOURCES EXCLUDE REGEX
     "/(exr_freestanding|exr_spectral|exr_gpu_cuda|exr_vk_vulkan)\\.c$"
 )
 add_library(tinyexr STATIC
     ${TINYEXR_V3_SOURCES}
-    "${THIRD_PARTY_PATH}/tinyexr/deps/zstd/tinyexr_zstd.c"
+    "${tinyexr_SOURCE_DIR}/deps/zstd/tinyexr_zstd.c"
 )
 add_library(tinyexr::tinyexr ALIAS tinyexr)
 target_include_directories(tinyexr
     PUBLIC
-        "${THIRD_PARTY_PATH}/tinyexr/include"
+        "${tinyexr_SOURCE_DIR}/include"
     PRIVATE
-        "${THIRD_PARTY_PATH}/tinyexr/src"
-        "${THIRD_PARTY_PATH}/tinyexr/deps/zstd"
+        "${tinyexr_SOURCE_DIR}/src"
+        "${tinyexr_SOURCE_DIR}/deps/zstd"
 )
 set_target_properties(tinyexr PROPERTIES
     C_STANDARD 11
@@ -72,7 +97,7 @@ if(MSVC)
         "_Atomic="
     )
     set_source_files_properties(
-        "${THIRD_PARTY_PATH}/tinyexr/src/exr_jph_simd.c"
+        "${tinyexr_SOURCE_DIR}/src/exr_jph_simd.c"
         PROPERTIES COMPILE_OPTIONS "/FI${ENGINE_ROOT_DIR}/cmake/TinyExrMsvcCompat.h"
     )
 endif()
@@ -81,64 +106,107 @@ if(CMAKE_C_COMPILER_ID MATCHES "Clang")
 endif()
 
 # Jolt
-set(TARGET_UNIT_TESTS OFF CACHE BOOL "Build unit tests" FORCE)
-set(TARGET_SAMPLES OFF CACHE BOOL "Build samples" FORCE)
-set(TARGET_HELLO_WORLD OFF CACHE BOOL "Build hello world" FORCE)
-set(TARGET_VIEWER OFF CACHE BOOL "Build Jolt viewer" FORCE)
-set(GENERATE_DEBUG_SYMBOLS ON CACHE BOOL "Generate debug symbols" FORCE)
-set(JPH_USE_DX12 OFF CACHE BOOL "Disable unused Jolt DirectX 12 compute backend" FORCE)
-set(JPH_USE_VK OFF CACHE BOOL "Disable unused Jolt Vulkan compute backend" FORCE)
-set(JPH_USE_MTL OFF CACHE BOOL "Disable unused Jolt Metal compute backend" FORCE)
-set(JPH_USE_CPU_COMPUTE OFF CACHE BOOL "Disable unused Jolt CPU compute backend" FORCE)
-set(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF CACHE BOOL "Use the dynamic MSVC runtime used by ChikaEngine" FORCE)
-add_subdirectory(${THIRD_PARTY_PATH}/jolt/Build JoltPhysics)
+CPMAddPackage(
+    NAME JoltPhysics
+    GITHUB_REPOSITORY jrouwe/JoltPhysics
+    GIT_TAG 3fc829ccf524d9621dd53748881fc5257b8c8c68
+    SOURCE_SUBDIR Build
+    OPTIONS
+        "TARGET_UNIT_TESTS OFF"
+        "TARGET_SAMPLES OFF"
+        "TARGET_HELLO_WORLD OFF"
+        "TARGET_VIEWER OFF"
+        "GENERATE_DEBUG_SYMBOLS ON"
+        "JPH_USE_DX12 OFF"
+        "JPH_USE_VK OFF"
+        "JPH_USE_MTL OFF"
+        "JPH_USE_CPU_COMPUTE OFF"
+        "USE_STATIC_MSVC_RUNTIME_LIBRARY OFF"
+)
 
 # pybind11
-set(PYBIND11_INSTALL OFF CACHE BOOL "" FORCE)
 set(PYBIND11_PYTHON_VERSION 3)
-add_subdirectory(${THIRD_PARTY_PATH}/pybind11)
+CPMAddPackage(
+    NAME pybind11
+    GITHUB_REPOSITORY pybind/pybind11
+    GIT_TAG 4a77b97725e310903a45e98177ac660e1ad9b5de
+    OPTIONS
+        "PYBIND11_INSTALL OFF"
+)
 
-# tinygltf
+# ---------------------------------------------------------------------------
+# Trimmed lightweight libraries vendored directly in engine/ThirdParty/vendor/
+# ---------------------------------------------------------------------------
+
+# volk (dynamic Vulkan loader)
+add_library(volk STATIC
+    "${VENDOR_PATH}/volk/volk.h"
+    "${VENDOR_PATH}/volk/volk.c"
+)
+add_library(volk::volk ALIAS volk)
+target_include_directories(volk PUBLIC "${VENDOR_PATH}/volk")
+target_link_libraries(volk PUBLIC Vulkan::Headers)
+set_target_properties(volk PROPERTIES FOLDER "ThirdParty")
+
+# VulkanMemoryAllocator (header-only target; implementation in chika_vma)
+add_library(VulkanMemoryAllocator INTERFACE)
+add_library(GPUOpen::VulkanMemoryAllocator ALIAS VulkanMemoryAllocator)
+target_include_directories(VulkanMemoryAllocator INTERFACE "${VENDOR_PATH}/VulkanMemoryAllocator/include")
+
+# nlohmann/json (single-header)
+add_library(nlohmann_json INTERFACE)
+target_include_directories(nlohmann_json INTERFACE "${VENDOR_PATH}/json/include")
+
+# tinyobjloader
+add_library(tinyobjloader STATIC
+    "${VENDOR_PATH}/objloader/tiny_obj_loader.h"
+    "${VENDOR_PATH}/objloader/tiny_obj_loader.cc"
+)
+target_include_directories(tinyobjloader PUBLIC "${VENDOR_PATH}/objloader")
+set_target_properties(tinyobjloader PROPERTIES FOLDER "ThirdParty")
+
+# stb (sole source of stb_image / stb_image_write in ChikaEngine)
+add_library(stb INTERFACE)
+target_include_directories(stb INTERFACE "${VENDOR_PATH}/stb")
+
+# tinygltf (header-only target; implementation in chika_tinygltf)
 add_library(tinygltf INTERFACE)
-target_include_directories(tinygltf INTERFACE ${THIRD_PARTY_PATH}/tinygltf)
+target_include_directories(tinygltf INTERFACE "${VENDOR_PATH}/tinygltf")
 
 # SPIRV-Reflect
-set(SPIRV_REFLECT_EXECUTABLE OFF CACHE BOOL "Build spirv-reflect executable" FORCE)
-set(SPIRV_REFLECT_STATIC_LIB ON CACHE BOOL "Build a SPIRV-Reflect static library" FORCE)
-set(SPIRV_REFLECT_BUILD_TESTS OFF CACHE BOOL "Build the SPIRV-Reflect test suite" FORCE)
-set(SPIRV_REFLECT_INSTALL OFF CACHE BOOL "Install SPIRV-Reflect targets" FORCE)
-add_subdirectory(${THIRD_PARTY_PATH}/SPIRVReflect)
+add_library(spirv-reflect-static STATIC
+    "${VENDOR_PATH}/SPIRVReflect/spirv_reflect.h"
+    "${VENDOR_PATH}/SPIRVReflect/spirv_reflect.c"
+)
+target_include_directories(spirv-reflect-static PUBLIC "${VENDOR_PATH}/SPIRVReflect")
+set_target_properties(spirv-reflect-static PROPERTIES FOLDER "ThirdParty")
 
+# ---------------------------------------------------------------------------
 # Header-only wrappers with one translation unit for required implementations.
-file(GLOB THIRD_PARTY_SOURCES CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp"
-)
-add_library(ChikaThirdPartyObjects OBJECT ${THIRD_PARTY_SOURCES})
-target_link_libraries(ChikaThirdPartyObjects PRIVATE
-    stb
-    tinygltf
-    GPUOpen::VulkanMemoryAllocator
-    Vulkan::Vulkan
-)
-target_include_directories(ChikaThirdPartyObjects PRIVATE ${THIRD_PARTY_PATH})
+# Each library owns its own STATIC target so Runtime modules can link exactly
+# the implementation they need instead of a shared OBJECT injection.
+# ---------------------------------------------------------------------------
 
-# Output
-add_library(${TARGET_NAME} INTERFACE)
-target_link_libraries(${TARGET_NAME} INTERFACE
-    glfw
-    Vulkan::Vulkan
-    GPUOpen::VulkanMemoryAllocator
-    fmt::fmt
-    nlohmann_json
-    tinyobjloader
-    stb
-    tinyexr::tinyexr
-    Jolt
-    pybind11::module
-    pybind11::embed
-    tinygltf
-    spirv-reflect-static
-    $<TARGET_OBJECTS:ChikaThirdPartyObjects>
-)
+# stb_image / stb_image_write implementation.
+add_library(chika_stb STATIC "${CMAKE_CURRENT_SOURCE_DIR}/stb_impl.cpp")
+target_link_libraries(chika_stb PUBLIC stb)
+set_target_properties(chika_stb PROPERTIES FOLDER "ThirdParty")
 
-target_include_directories(${TARGET_NAME} INTERFACE ${THIRD_PARTY_PATH})
+# tinygltf implementation, reusing the chika_stb translation unit.
+add_library(chika_tinygltf STATIC "${CMAKE_CURRENT_SOURCE_DIR}/tinygltf_impl.cpp")
+target_link_libraries(chika_tinygltf PUBLIC tinygltf chika_stb)
+set_target_properties(chika_tinygltf PROPERTIES FOLDER "ThirdParty")
+
+# VulkanMemoryAllocator implementation, loaded through volk instead of the
+# statically linked Vulkan loader. The defines are PUBLIC because
+# `vk_mem_alloc.h` is included from ChikaRHI public headers.
+add_library(chika_vma STATIC "${CMAKE_CURRENT_SOURCE_DIR}/vma_Impl.cpp")
+target_link_libraries(chika_vma PUBLIC
+    GPUOpen::VulkanMemoryAllocator
+    volk::volk
+)
+target_compile_definitions(chika_vma PUBLIC
+    VMA_DYNAMIC_VULKAN_FUNCTIONS=1
+    VMA_STATIC_VULKAN_FUNCTIONS=0
+)
+set_target_properties(chika_vma PROPERTIES FOLDER "ThirdParty")

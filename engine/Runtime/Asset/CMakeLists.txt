@@ -18,9 +18,17 @@ target_include_directories(${TARGET_NAME}
 
 target_link_libraries(${TARGET_NAME}
     PUBLIC
-        ChikaThirdParty
         ChikaCore
         ChikaJobs
+        # GLTFHelper.hpp exposes tinygltf types in the public API.
+        tinygltf
+    PRIVATE
+        chika_tinygltf
+        chika_stb
+        nlohmann_json
+        tinyobjloader
+        tinyexr::tinyexr
+        spirv-reflect-static
 )
 
 reflection_generator(${TARGET_NAME})

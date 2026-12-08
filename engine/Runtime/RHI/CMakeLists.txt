@@ -18,8 +18,12 @@ target_include_directories(${TARGET_NAME}
 
 target_link_libraries(${TARGET_NAME}
     PUBLIC
-        ChikaThirdParty
         ChikaCore
+        # Public Vulkan headers resolve entry points through volk and VMA.
+        volk::volk
+        chika_vma
+    PRIVATE
+        glfw
 )
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/include PREFIX "Header Files" FILES ${RHI_PUBLIC_HEADERS})

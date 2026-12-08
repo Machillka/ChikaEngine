@@ -192,11 +192,19 @@ namespace ChikaEngine::Render
         m_enableValidation = params.enableValidation;
         m_vSync = params.vSync;
 
+        // Vulkan 入口通过 volk 动态加载，编译期不再依赖 Vulkan SDK / Loader 导入库。
+        // 三段式：volkInitialize 加载全局入口，Instance 创建后加载实例级函数，
+        // Device 创建后加载设备级函数。
+        if (volkInitialize() != VK_SUCCESS)
+            throw std::runtime_error("Failed to initialize volk: no Vulkan loader available");
+
         CreateInstance();
+        volkLoadInstance(m_instance);
         CreateDebugMessenger();
         CreateSurface();
         PickPhysicalDevice();
         CreateLogicalDevice();
+        volkLoadDevice(m_device);
         CreatePipelineCache();
         CreateAllocator();
         CreateDescriptorInfrastructure();
@@ -1137,8 +1145,9 @@ namespace ChikaEngine::Render
         allocatorInfo.instance = m_instance;
         allocatorInfo.vulkanApiVersion = VK_API_VERSION_1_3;
         VmaVulkanFunctions vulkanFunctions = {};
-        vulkanFunctions.vkGetInstanceProcAddr = &vkGetInstanceProcAddr;
-        vulkanFunctions.vkGetDeviceProcAddr = &vkGetDeviceProcAddr;
+        // volk 把这两个入口暴露为全局函数指针变量，这里直接传指针值。
+        vulkanFunctions.vkGetInstanceProcAddr = vkGetInstanceProcAddr;
+        vulkanFunctions.vkGetDeviceProcAddr = vkGetDeviceProcAddr;
         allocatorInfo.pVulkanFunctions = &vulkanFunctions;
 
         VK_CHECK(vmaCreateAllocator(&allocatorInfo, &m_allocator), "Failed to create VMA allocator");

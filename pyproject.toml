@@ -1,13 +1,12 @@
 [project]
 name = "chikaengine"
 version = "0.1.0"
-description = "Add your description here"
+description = "ChikaEngine Python environment (reflection codegen and embedded scripting)"
 readme = "README.md"
-requires-python = ">=3.14"
+requires-python = ">=3.12"
 dependencies = [
-    "clang>=21.1.7",
     "jinja2>=3.1.6",
-    "pybind11>=3.0.2",
+    "libclang>=18.1.1",
 ]
 
 [tool.uv]

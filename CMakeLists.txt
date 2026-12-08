@@ -10,6 +10,8 @@ option(CHIKA_BUILD_TOOLS "Build standalone ChikaEngine tools when tool targets a
 option(CHIKA_BUILD_BENCHMARKS "Build the deterministic ChikaBenchmark executable" ON)
 option(CHIKA_ENABLE_PROFILING "Compile ChikaProfiler instrumentation into engine targets" ON)
 option(CHIKA_ENABLE_RUNTIME_SMOKE_TESTS "Run windowed standalone runtime smoke tests through CTest" OFF)
+option(CHIKA_UV_OFFLINE "Pass --offline to uv sync during CMake configure" OFF)
+option(CHIKA_SKIP_UV_SYNC "Skip uv sync during configure when .venv Python already exists" OFF)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -34,21 +36,38 @@ message(STATUS "[ChikaEngine] Build Benchmarks: ${CHIKA_BUILD_BENCHMARKS}")
 message(STATUS "[ChikaEngine] Enable Profiling: ${CHIKA_ENABLE_PROFILING}")
 message(STATUS "[ChikaEngine] Build Tests: ${BUILD_TESTING}")
 
-message(STATUS "[ChikaEngine] Bootstrapping isolated Python environment via uv...")
-# 查找本地 uv 环境
-find_program(UV_EXECUTABLE uv REQUIRED)
-execute_process(
-    COMMAND ${UV_EXECUTABLE} sync --locked
-    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-    RESULT_VARIABLE UV_SYNC_RESULT
-)
-if(NOT UV_SYNC_RESULT EQUAL 0)
-    message(FATAL_ERROR "uv sync failed! Check your internet connection or pyproject.toml.")
+# glslc 是可选工具：缺失时运行时 Shader 重编译与相关断言被跳过，
+# 预编译的 .spv 资产与全部非渲染单测不受影响。
+find_program(CHIKA_GLSLC_EXECUTABLE NAMES glslc)
+if(CHIKA_GLSLC_EXECUTABLE)
+    message(STATUS "[ChikaEngine] Found glslc: ${CHIKA_GLSLC_EXECUTABLE}")
+else()
+    message(STATUS "[ChikaEngine] glslc not found: live shader compilation is disabled")
 endif()
+
+message(STATUS "[ChikaEngine] Bootstrapping isolated Python environment via uv...")
 if(CMAKE_HOST_WIN32)
     set(ISOLATED_PYTHON_EXE "${CMAKE_SOURCE_DIR}/.venv/Scripts/python.exe")
 else()
     set(ISOLATED_PYTHON_EXE "${CMAKE_SOURCE_DIR}/.venv/bin/python")
+endif()
+
+if(CHIKA_SKIP_UV_SYNC AND EXISTS "${ISOLATED_PYTHON_EXE}")
+    message(STATUS "[ChikaEngine] CHIKA_SKIP_UV_SYNC=ON: reusing existing ${ISOLATED_PYTHON_EXE}")
+else()
+    find_program(UV_EXECUTABLE uv REQUIRED)
+    set(CHIKA_UV_SYNC_ARGS sync --locked)
+    if(CHIKA_UV_OFFLINE)
+        list(APPEND CHIKA_UV_SYNC_ARGS --offline)
+    endif()
+    execute_process(
+        COMMAND ${UV_EXECUTABLE} ${CHIKA_UV_SYNC_ARGS}
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+        RESULT_VARIABLE UV_SYNC_RESULT
+    )
+    if(NOT UV_SYNC_RESULT EQUAL 0)
+        message(FATAL_ERROR "uv sync failed! Check your internet connection, pyproject.toml, or pass -DCHIKA_UV_OFFLINE=ON / -DCHIKA_SKIP_UV_SYNC=ON.")
+    endif()
 endif()
 
 if(NOT EXISTS "${ISOLATED_PYTHON_EXE}")

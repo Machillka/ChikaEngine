@@ -1,0 +1,78 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 24,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CHIKA_BUILD_GAME": "ON",
+        "CHIKA_BUILD_EDITOR": "ON",
+        "CHIKA_BUILD_TOOLS": "ON",
+        "CHIKA_BUILD_BENCHMARKS": "ON",
+        "BUILD_TESTING": "ON",
+        "CHIKA_ENABLE_RUNTIME_SMOKE_TESTS": "OFF"
+      }
+    },
+    {
+      "name": "debug",
+      "displayName": "Debug (Ninja)",
+      "description": "Full engine, editor, tools, benchmarks, and unit tests in Debug mode",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "release",
+      "displayName": "Release (Ninja)",
+      "description": "Full engine, editor, tools, and benchmarks in Release mode",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "game-only",
+      "displayName": "Game Only (Release)",
+      "description": "Standalone ChikaGame runtime without Editor, tools, or benchmarks",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CHIKA_BUILD_EDITOR": "OFF",
+        "CHIKA_BUILD_TOOLS": "OFF",
+        "CHIKA_BUILD_BENCHMARKS": "OFF",
+        "BUILD_TESTING": "OFF"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "debug",
+      "configurePreset": "debug"
+    },
+    {
+      "name": "release",
+      "configurePreset": "release"
+    },
+    {
+      "name": "game-only",
+      "configurePreset": "game-only"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "debug",
+      "configurePreset": "debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}

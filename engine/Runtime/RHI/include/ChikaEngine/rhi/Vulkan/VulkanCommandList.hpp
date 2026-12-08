@@ -4,7 +4,7 @@
 #include "ChikaEngine/rhi/Vulkan/VulkanResource.hpp"
 #include "VulkanRHIDevice.hpp"
 #include <string_view>
-#include <vulkan/vulkan.h>
+#include <volk.h>
 
 namespace ChikaEngine::Render
 {

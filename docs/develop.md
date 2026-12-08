@@ -1,5 +1,110 @@
 # ChikaEngine Development Log
 
+## 2026-12-08 - 第三方依赖迁移 P2（裁剪 Vendoring + CPM.cmake + CMakePresets）与 P3（收敛 Python 与反射工具链）
+
+### Changes
+
+P2：
+
+- 裁剪轻量头文件/单文件库至 `engine/ThirdParty/vendor/`（`stb`、`nlohmann/json`、`tinyobjloader`、`tinygltf`、`volk`、`VulkanMemoryAllocator`、`SPIRV-Reflect`），保留各上游 `LICENSE` 并新增 `engine/ThirdParty/vendor/VERSIONS.md` 记录来源版本，总计仅 4.54 MB。
+- 引入 `engine/cmake/CPM.cmake`（v0.40.8），将中大型库（`glfw`、`Vulkan-Headers`、`imgui`、`fmt`、`tinyexr`、`JoltPhysics`、`pybind11`）改为通过 `CPMAddPackage` 锁定精确 commit 拉取（不强制维护 SHA256，以不可变 commit hash 保证一致并降低维护成本），支持 `CPM_SOURCE_CACHE` 离线缓存。
+- 移除全部 14 个 Git submodule 与 `.gitmodules`。
+- 新增根目录 `CMakePresets.json`，提供 `debug`、`release`、`game-only` 预设及对应 build / test 预设。
+- 更新 `.github/workflows/ci.yml`：移除 `submodules: recursive`，接入 `actions/cache` 缓存 `CPM_SOURCE_CACHE`。
+- 修复 `engine/ThirdParty/tinygltf_impl.cpp` 中文注释在 Windows GBK 代码页下的 C4819 吞行问题；将 `engine/Runtime/Framework/CMakeLists.txt` 的 `pybind11::pybind11` 改为 `pybind11::embed`（因 `Scene` / `ScriptComponent` 实际实例化了 `pybind11` 运行时符号），修复 `ChikaCoreBoundaryTests` 链接。
+
+P3：
+
+- 合并根 `pyproject.toml` 与 `engine/tools/reflector/pyproject.toml`，移除重复的 `engine/tools/reflector/pyproject.toml`、`uv.lock`、`.python-version` 与根 `.python-version`；将 `requires-python` 放宽至 `>=3.12`，依赖收敛为 `jinja2>=3.1.6` 与 `libclang>=18.1.1`（替换原先缺少 `libclang.dll` 的 `clang` 包，并移除未使用的 `libcst` 与重复 `pybind11`），重新生成根 `uv.lock`。
+- 根 `CMakeLists.txt` 新增 `CHIKA_UV_OFFLINE` 与 `CHIKA_SKIP_UV_SYNC` 选项，支持离线或复用已有 `.venv`。
+- `engine/CMakeLists.txt` 与 `engine/cmake/reflection.cmake` 改为通过 `cmake -E env PYTHONUTF8=1 "${Python3_EXECUTABLE}"` 直接调用 `.venv` 中的 Python，不再在每次构建时触发 `uv run` 与二次环境解析，同时消除本地 Windows 构建需手动设置 `PYTHONUTF8=1` 的前置。
+- 评估 `CHIKA_ENABLE_SCRIPTING`：`pybind11` 当前直接嵌入 `ChikaCore`（`ScriptBindingRegistry.h`）、`ChikaFramework`（`ScriptComponent` / `Scene`）、`EngineContext` 与 `PythonRegistry` 模板中，直接加开关需要较大范围 `#ifdef` 或接口抽象重构，按最小改动原则留待后续脚本系统解耦时单独推进。
+- 同步更新 `docs/cmake/ref/build-after-pull.md` 与 `docs/cmake/dev/thirdparty-dependency-migration.dev.md`。
+
+### Reason and Architecture
+
+- 彻底消除近 800 MB 的 `.git/modules` 克隆负担与递归 submodule 脆弱性；新机器只需 `git clone` 即可通过 `CMakePresets.json` 与 `CPM.cmake` 一键配置。
+- 统一单一 Python `.venv` 与 `uv.lock`，消除构建期 `uv run` 二次联网/解析开销及 `>=3.14` 版本强绑定。
+
+### Verification
+
+- `uv lock && uv sync --locked` 后验证 `clang.cindex.Index.create()` 与 `jinja2` 可正常加载。
+- `cmake --preset debug -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl` 配置成功，随后 `cmake --build --preset debug --parallel 8` 全量构建通过，`ctest --preset debug` 37/37 全部通过。
+- 在配置 `CPM_SOURCE_CACHE` 后，使用 `-DCHIKA_UV_OFFLINE=ON` 对全新目录 `build/test-offline` 执行 `cmake -S . -B build/test-offline -G Ninja`，13.3s 完成离线配置。
+
+### Remaining Work
+
+- 反射器对 `compile_commands.json` + `libclang` 的生成器绑定（Ninja / Makefile）可按需在后续演进为 CMake response file 传参以支持多配置生成器。
+- 本地 `.git/modules/` 历史缓存目录可按需手动清理以回收本地磁盘空间。
+
+---
+
+## 2026-12-08 - 第三方依赖迁移 P0（清理死依赖、拆解 ChikaThirdParty）与 P1（volk + Vulkan-Headers、glslc 可选化）
+
+### Changes
+
+P0：
+
+- 移除未接入的死依赖：`engine/ThirdParty/glad`（直接入库的历史 OpenGL 残留）与 `engine/ThirdParty/imguizmo`（submodule），并从 `.gitmodules` 清理对应条目。
+- 删除空的包装文件 `engine/ThirdParty/stb_image_impl.cpp`；`tiny_glfw_impl.cpp` 更名为 `tinygltf_impl.cpp`；新增 `stb_impl.cpp`。
+- tinygltf 通过 `TINYGLTF_NO_INCLUDE_STB_IMAGE` / `TINYGLTF_NO_INCLUDE_STB_IMAGE_WRITE` 复用 `stb` 子模块头文件与实现，`stb` 成为项目内 stb 头文件的唯一来源。
+- `ChikaThirdPartyObjects`（OBJECT + `$<TARGET_OBJECTS>` 注入）拆分为三个独立 STATIC 目标：`chika_stb`、`chika_tinygltf`、`chika_vma`。
+- 删除巨型 `ChikaThirdParty` INTERFACE 目标，各 Runtime 模块改为按需声明第三方依赖（见 `docs/cmake/ref/build-after-pull.md` 的模块依赖概览）。
+
+P1：
+
+- 接入 `vulkan-headers`（`Vulkan::Headers`）与 `volk`（`volk::volk`），删除 `engine/ThirdParty/CMakeLists.txt` 中的 `find_package(Vulkan REQUIRED)`；`volk` 关闭 `VOLK_PULL_IN_VULKAN`，显式链接 `Vulkan::Headers`。
+- RHI 与 Editor 的 Vulkan 头文件由 `<vulkan/vulkan.h>` 改为 `<volk.h>`；`VulkanRHIDevice::Initialize` 按 `volkInitialize()` → `volkLoadInstance()` → `volkLoadDevice()` 三段式加载入口。
+- VMA 改为动态函数：`VMA_DYNAMIC_VULKAN_FUNCTIONS=1` + `VMA_STATIC_VULKAN_FUNCTIONS=0`，`VmaVulkanFunctions` 直接传 volk 的 `vkGetInstanceProcAddr` / `vkGetDeviceProcAddr` 函数指针（不再取地址）。
+- ImGui Vulkan 后端启用 `IMGUI_IMPL_VULKAN_USE_VOLK`，`imgui` 目标不再链接 `Vulkan::Vulkan`。
+- `glslc` 降级为可选工具：根 `CMakeLists.txt` 用 `find_program(CHIKA_GLSLC_EXECUTABLE NAMES glslc)` 探测并向 `ChikaAssetPipelineTests` 透传 `CHIKA_HAS_GLSLC`；测试在缺失 `glslc` 时跳过实时 Shader 重编断言。
+- `.github/workflows/ci.yml` 不再安装 Vulkan SDK（Windows 安装步骤整体移除，Linux 去掉 `libvulkan-dev`，macOS 只保留 `ninja`）。
+
+### Reason and Architecture
+
+- 迁移前配置阶段强依赖本机 Vulkan SDK（`find_package(Vulkan REQUIRED)`），运行期强依赖 `PATH` 中的 `glslc`，导致新机器无法开箱配置。
+- `ChikaThirdParty` 让 11 个 Runtime 模块（含纯 `ChikaCore`）PUBLIC 传递 Vulkan、GLFW、Jolt、Python Embed，模块边界与链接治理都不清晰。
+- 现在 Vulkan 头文件与加载器随源码提供，引擎不再静态链接 Vulkan Loader；第三方依赖边界下沉到模块级，`ChikaCore` 只保留 fmt / nlohmann json / pybind11 头文件。
+- CPython 的 `pyconfig.h` 在 MSVC 下会通过 pragma 自动链接 `pythonXY.lib`，因此纯头文件使用 pybind11 的模块（`ChikaCore`、`ChikaFramework`）定义 `Py_NO_LINK_LIB`，避免把 libpython 传递给不嵌入 Python 的目标；真正嵌入解释器的 `ChikaScripts` 仍显式链接 `pybind11::embed`。
+
+### Verification
+
+- 在**未安装 Vulkan SDK、无 `VULKAN_SDK`、PATH 中无 `glslc`** 的机器上执行 `cmake -S . -B build-verify -G Ninja -DCMAKE_BUILD_TYPE=Debug`，配置成功（迁移前同一命令在 `find_package(Vulkan REQUIRED)` 处失败）。
+- `cmake --build build-verify --parallel 8` 全量构建通过；`ctest --test-dir build-verify -C Debug` 37/37 通过。
+- 检查链接输入：`ChikaObjectPoolTests` 只链接 `ChikaCore` + `fmt`，`ChikaJobSystemTests` 只链接 `ChikaJobs` + `ChikaProfiler`，不再传递 Vulkan / Jolt / GLFW / Python；`build.ninja` 中没有任何 `vulkan-1.lib` / `libvulkan` 链接项。
+- 本地构建反射器需要 `PYTHONUTF8=1`（CI 已设置），否则 `parser.py` 会因 GBK 解码模板失败；这与本次改动无关。
+
+### Remaining Work
+
+- 未在带真实 GPU 与 Validation Layer 的机器上验证 `ChikaEditor` / `ChikaGame` 的 volk 加载链路与 0 Validation Error（当前环境无 Vulkan 运行时）；该回归需要在具备驱动的机器或自托管 Runner 上执行。
+- `.git/modules/engine/ThirdParty/imguizmo` 的本地缓存目录仍需手动删除以回收磁盘空间。
+- P2（替换 submodule 为裁剪 Vendoring + `CPM.cmake`、引入 `CMakePresets.json`）与 P3（收敛 Python / 反射工具链）尚未实施。
+
+---
+
+## 2026-12-08 - 第三方依赖链现状分析与迁移方案文档
+
+### Changes
+
+- 新增 `docs/cmake/dev/thirdparty-dependency-migration.dev.md`，完成仓库当前第三方依赖链的全面盘点、痛点分析、主流开源引擎做法对比，以及 P0–P3 分阶段迁移计划。
+
+### Reason and Architecture
+
+- 当前依赖链同时混用 15 个 Git Submodule（`.git/modules` 约 799.40 MB，含 4 个未接入死依赖）、系统级 Vulkan SDK / `glslc` 硬前置、双套 `uv` Python 3.14 环境，以及 `ChikaThirdParty` 巨型 `INTERFACE` 目标全模块耦合，导致新机器配置与克隆成本过高。
+- 在动手重构构建系统与 RHI 加载链路前，先按仓库规范沉淀架构设计文档，明确拆解 `ChikaThirdParty`、启用 `volk` + `vulkan-headers`、以及替换 Git Submodule 的分阶段边界与验收标准。
+- 本次仅新增文档，未修改任何代码、CMake 配置或模块边界。
+
+### Verification
+
+- 基于当前仓库实际文件（`.gitmodules`、`CMakeLists.txt`、`engine/ThirdParty/CMakeLists.txt`、`engine/cmake/reflection.cmake`、`.github/workflows/ci.yml`、各 Runtime 模块 CMake）及磁盘占用统计核对文稿内容。
+- 检查 `git status` 与 `git diff --check`，确认格式无误且未改动无关文件。
+
+### Remaining Work
+
+- 确认 P2 迁移路线取舍（混合裁剪 Vendoring + `CPM.cmake` vs `vcpkg` Manifest Mode）后，按 P0 → P1 → P2 → P3 顺序分阶段实施与验证。
+
+---
+
 ## 2026-09-04 - 精简项目 README
 
 ### Changes

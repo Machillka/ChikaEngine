@@ -19,6 +19,8 @@ target_link_libraries(${TARGET_NAME}
         ChikaEngine
         ChikaRuntime
         imgui
+        # VulkanAdapter records draw data through volk-loaded entry points.
+        volk::volk
 )
 set_target_properties(${TARGET_NAME} PROPERTIES
     VS_DEBUGGING_WORKING_DIRECTORY "${PROJECT_ROOT_DIR}"
