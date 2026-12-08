@@ -18,7 +18,7 @@
   - `engine/tools/reflector/pyproject.toml`
   - `.github/workflows/ci.yml`
   - `docs/cmake/dev/cmake-cleanup.md`
-- Status: P0 / P1 implemented (2026-12-08), P2 / P3 planned
+- Status: P0–P3 implemented (2026-12-08)
 
 ## Goal
 

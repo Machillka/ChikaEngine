@@ -14,7 +14,7 @@ set(REGISTRY_TEMPLATE "${CMAKE_CURRENT_SOURCE_DIR}/tools/reflector/templates/reg
 
 add_custom_command(
     OUTPUT "${REGISTRY_CPP}"
-    COMMAND ${UV_EXECUTABLE} run ${REGISTRY_SCRIPT}
+    COMMAND "${CMAKE_COMMAND}" -E env PYTHONUTF8=1 "${Python3_EXECUTABLE}" "${REGISTRY_SCRIPT}"
             --engine-root "${PROJECT_ROOT_DIR}"
             --output "${REGISTRY_CPP}"
             --template "${REGISTRY_TEMPLATE}"
@@ -31,7 +31,7 @@ set(PYTHON_REGISTRY_TEMPLATE "${CMAKE_CURRENT_SOURCE_DIR}/tools/reflector/templa
 
 add_custom_command(
     OUTPUT "${PYTHON_REGISTRY_CPP}"
-    COMMAND ${UV_EXECUTABLE} run ${REGISTRY_SCRIPT}
+    COMMAND "${CMAKE_COMMAND}" -E env PYTHONUTF8=1 "${Python3_EXECUTABLE}" "${REGISTRY_SCRIPT}"
             --engine-root "${PROJECT_ROOT_DIR}"
             --output "${PYTHON_REGISTRY_CPP}"
             --template "${PYTHON_REGISTRY_TEMPLATE}"

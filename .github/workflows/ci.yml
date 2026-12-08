@@ -13,6 +13,7 @@ permissions:
 env:
   PYTHONUTF8: "1"
   PYTHONIOENCODING: utf-8
+  CPM_SOURCE_CACHE: ${{ github.workspace }}/.cpm-cache
 
 concurrency:
   group: main-ci-${{ github.event.pull_request.number || github.sha }}
@@ -38,8 +39,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          submodules: recursive
           persist-credentials: false
+
+      - name: Cache CPM third-party sources
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.CPM_SOURCE_CACHE }}
+          key: cpm-${{ hashFiles('engine/ThirdParty/CMakeLists.txt') }}
+          restore-keys: |
+            cpm-
 
       - name: Install uv
         uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0

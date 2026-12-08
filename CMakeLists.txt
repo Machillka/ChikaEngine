@@ -10,6 +10,8 @@ option(CHIKA_BUILD_TOOLS "Build standalone ChikaEngine tools when tool targets a
 option(CHIKA_BUILD_BENCHMARKS "Build the deterministic ChikaBenchmark executable" ON)
 option(CHIKA_ENABLE_PROFILING "Compile ChikaProfiler instrumentation into engine targets" ON)
 option(CHIKA_ENABLE_RUNTIME_SMOKE_TESTS "Run windowed standalone runtime smoke tests through CTest" OFF)
+option(CHIKA_UV_OFFLINE "Pass --offline to uv sync during CMake configure" OFF)
+option(CHIKA_SKIP_UV_SYNC "Skip uv sync during configure when .venv Python already exists" OFF)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -44,19 +46,28 @@ else()
 endif()
 
 message(STATUS "[ChikaEngine] Bootstrapping isolated Python environment via uv...")
-find_program(UV_EXECUTABLE uv REQUIRED)
-execute_process(
-    COMMAND ${UV_EXECUTABLE} sync --locked
-    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-    RESULT_VARIABLE UV_SYNC_RESULT
-)
-if(NOT UV_SYNC_RESULT EQUAL 0)
-    message(FATAL_ERROR "uv sync failed! Check your internet connection or pyproject.toml.")
-endif()
 if(CMAKE_HOST_WIN32)
     set(ISOLATED_PYTHON_EXE "${CMAKE_SOURCE_DIR}/.venv/Scripts/python.exe")
 else()
     set(ISOLATED_PYTHON_EXE "${CMAKE_SOURCE_DIR}/.venv/bin/python")
+endif()
+
+if(CHIKA_SKIP_UV_SYNC AND EXISTS "${ISOLATED_PYTHON_EXE}")
+    message(STATUS "[ChikaEngine] CHIKA_SKIP_UV_SYNC=ON: reusing existing ${ISOLATED_PYTHON_EXE}")
+else()
+    find_program(UV_EXECUTABLE uv REQUIRED)
+    set(CHIKA_UV_SYNC_ARGS sync --locked)
+    if(CHIKA_UV_OFFLINE)
+        list(APPEND CHIKA_UV_SYNC_ARGS --offline)
+    endif()
+    execute_process(
+        COMMAND ${UV_EXECUTABLE} ${CHIKA_UV_SYNC_ARGS}
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+        RESULT_VARIABLE UV_SYNC_RESULT
+    )
+    if(NOT UV_SYNC_RESULT EQUAL 0)
+        message(FATAL_ERROR "uv sync failed! Check your internet connection, pyproject.toml, or pass -DCHIKA_UV_OFFLINE=ON / -DCHIKA_SKIP_UV_SYNC=ON.")
+    endif()
 endif()
 
 if(NOT EXISTS "${ISOLATED_PYTHON_EXE}")

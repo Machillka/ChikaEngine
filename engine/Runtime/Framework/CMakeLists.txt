@@ -24,8 +24,8 @@ target_link_libraries(${TARGET_NAME}
         ChikaRender
         ChikaResource
         ChikaPhysics
-        # ScriptComponent.h exposes pybind11 types in the public API.
-        pybind11::pybind11
+        # ScriptComponent.h and Scene instantiate pybind11 types/runtime calls.
+        pybind11::embed
 )
 
 reflection_generator(${TARGET_NAME})

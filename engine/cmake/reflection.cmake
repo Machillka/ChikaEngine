@@ -51,8 +51,8 @@ function(reflection_generator TARGET_NAME)
                 # 添加生成命令 (调用 parser.py)
                 add_custom_command(
                     OUTPUT "${OUT_GEN_CPP}" "${OUT_GEN_PYTHON}"
-                    COMMAND ${UV_EXECUTABLE} run --project "${PROJECT_ROOT_DIR}/engine/tools/reflector"
-                            parser.py
+                    COMMAND "${CMAKE_COMMAND}" -E env PYTHONUTF8=1 "${Python3_EXECUTABLE}"
+                            "${PROJECT_ROOT_DIR}/engine/tools/reflector/parser.py"
                             --input "${FILE_PATH}"
                             --output "${OUT_GEN_CPP}" "${OUT_GEN_PYTHON}"
                             --build-dir "${PROJECT_BINARY_DIR}"

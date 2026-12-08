@@ -1,5 +1,44 @@
 # ChikaEngine Development Log
 
+## 2026-12-08 - 第三方依赖迁移 P2（裁剪 Vendoring + CPM.cmake + CMakePresets）与 P3（收敛 Python 与反射工具链）
+
+### Changes
+
+P2：
+
+- 裁剪轻量头文件/单文件库至 `engine/ThirdParty/vendor/`（`stb`、`nlohmann/json`、`tinyobjloader`、`tinygltf`、`volk`、`VulkanMemoryAllocator`、`SPIRV-Reflect`），保留各上游 `LICENSE` 并新增 `engine/ThirdParty/vendor/VERSIONS.md` 记录来源版本，总计仅 4.54 MB。
+- 引入 `engine/cmake/CPM.cmake`（v0.40.8），将中大型库（`glfw`、`Vulkan-Headers`、`imgui`、`fmt`、`tinyexr`、`JoltPhysics`、`pybind11`）改为通过 `CPMAddPackage` 锁定精确 commit 拉取（不强制维护 SHA256，以不可变 commit hash 保证一致并降低维护成本），支持 `CPM_SOURCE_CACHE` 离线缓存。
+- 移除全部 14 个 Git submodule 与 `.gitmodules`。
+- 新增根目录 `CMakePresets.json`，提供 `debug`、`release`、`game-only` 预设及对应 build / test 预设。
+- 更新 `.github/workflows/ci.yml`：移除 `submodules: recursive`，接入 `actions/cache` 缓存 `CPM_SOURCE_CACHE`。
+- 修复 `engine/ThirdParty/tinygltf_impl.cpp` 中文注释在 Windows GBK 代码页下的 C4819 吞行问题；将 `engine/Runtime/Framework/CMakeLists.txt` 的 `pybind11::pybind11` 改为 `pybind11::embed`（因 `Scene` / `ScriptComponent` 实际实例化了 `pybind11` 运行时符号），修复 `ChikaCoreBoundaryTests` 链接。
+
+P3：
+
+- 合并根 `pyproject.toml` 与 `engine/tools/reflector/pyproject.toml`，移除重复的 `engine/tools/reflector/pyproject.toml`、`uv.lock`、`.python-version` 与根 `.python-version`；将 `requires-python` 放宽至 `>=3.12`，依赖收敛为 `jinja2>=3.1.6` 与 `libclang>=18.1.1`（替换原先缺少 `libclang.dll` 的 `clang` 包，并移除未使用的 `libcst` 与重复 `pybind11`），重新生成根 `uv.lock`。
+- 根 `CMakeLists.txt` 新增 `CHIKA_UV_OFFLINE` 与 `CHIKA_SKIP_UV_SYNC` 选项，支持离线或复用已有 `.venv`。
+- `engine/CMakeLists.txt` 与 `engine/cmake/reflection.cmake` 改为通过 `cmake -E env PYTHONUTF8=1 "${Python3_EXECUTABLE}"` 直接调用 `.venv` 中的 Python，不再在每次构建时触发 `uv run` 与二次环境解析，同时消除本地 Windows 构建需手动设置 `PYTHONUTF8=1` 的前置。
+- 评估 `CHIKA_ENABLE_SCRIPTING`：`pybind11` 当前直接嵌入 `ChikaCore`（`ScriptBindingRegistry.h`）、`ChikaFramework`（`ScriptComponent` / `Scene`）、`EngineContext` 与 `PythonRegistry` 模板中，直接加开关需要较大范围 `#ifdef` 或接口抽象重构，按最小改动原则留待后续脚本系统解耦时单独推进。
+- 同步更新 `docs/cmake/ref/build-after-pull.md` 与 `docs/cmake/dev/thirdparty-dependency-migration.dev.md`。
+
+### Reason and Architecture
+
+- 彻底消除近 800 MB 的 `.git/modules` 克隆负担与递归 submodule 脆弱性；新机器只需 `git clone` 即可通过 `CMakePresets.json` 与 `CPM.cmake` 一键配置。
+- 统一单一 Python `.venv` 与 `uv.lock`，消除构建期 `uv run` 二次联网/解析开销及 `>=3.14` 版本强绑定。
+
+### Verification
+
+- `uv lock && uv sync --locked` 后验证 `clang.cindex.Index.create()` 与 `jinja2` 可正常加载。
+- `cmake --preset debug -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl` 配置成功，随后 `cmake --build --preset debug --parallel 8` 全量构建通过，`ctest --preset debug` 37/37 全部通过。
+- 在配置 `CPM_SOURCE_CACHE` 后，使用 `-DCHIKA_UV_OFFLINE=ON` 对全新目录 `build/test-offline` 执行 `cmake -S . -B build/test-offline -G Ninja`，13.3s 完成离线配置。
+
+### Remaining Work
+
+- 反射器对 `compile_commands.json` + `libclang` 的生成器绑定（Ninja / Makefile）可按需在后续演进为 CMake response file 传参以支持多配置生成器。
+- 本地 `.git/modules/` 历史缓存目录可按需手动清理以回收本地磁盘空间。
+
+---
+
 ## 2026-12-08 - 第三方依赖迁移 P0（清理死依赖、拆解 ChikaThirdParty）与 P1（volk + Vulkan-Headers、glslc 可选化）
 
 ### Changes
