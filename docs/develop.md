@@ -1,5 +1,71 @@
 # ChikaEngine Development Log
 
+## 2026-12-08 - 第三方依赖迁移 P0（清理死依赖、拆解 ChikaThirdParty）与 P1（volk + Vulkan-Headers、glslc 可选化）
+
+### Changes
+
+P0：
+
+- 移除未接入的死依赖：`engine/ThirdParty/glad`（直接入库的历史 OpenGL 残留）与 `engine/ThirdParty/imguizmo`（submodule），并从 `.gitmodules` 清理对应条目。
+- 删除空的包装文件 `engine/ThirdParty/stb_image_impl.cpp`；`tiny_glfw_impl.cpp` 更名为 `tinygltf_impl.cpp`；新增 `stb_impl.cpp`。
+- tinygltf 通过 `TINYGLTF_NO_INCLUDE_STB_IMAGE` / `TINYGLTF_NO_INCLUDE_STB_IMAGE_WRITE` 复用 `stb` 子模块头文件与实现，`stb` 成为项目内 stb 头文件的唯一来源。
+- `ChikaThirdPartyObjects`（OBJECT + `$<TARGET_OBJECTS>` 注入）拆分为三个独立 STATIC 目标：`chika_stb`、`chika_tinygltf`、`chika_vma`。
+- 删除巨型 `ChikaThirdParty` INTERFACE 目标，各 Runtime 模块改为按需声明第三方依赖（见 `docs/cmake/ref/build-after-pull.md` 的模块依赖概览）。
+
+P1：
+
+- 接入 `vulkan-headers`（`Vulkan::Headers`）与 `volk`（`volk::volk`），删除 `engine/ThirdParty/CMakeLists.txt` 中的 `find_package(Vulkan REQUIRED)`；`volk` 关闭 `VOLK_PULL_IN_VULKAN`，显式链接 `Vulkan::Headers`。
+- RHI 与 Editor 的 Vulkan 头文件由 `<vulkan/vulkan.h>` 改为 `<volk.h>`；`VulkanRHIDevice::Initialize` 按 `volkInitialize()` → `volkLoadInstance()` → `volkLoadDevice()` 三段式加载入口。
+- VMA 改为动态函数：`VMA_DYNAMIC_VULKAN_FUNCTIONS=1` + `VMA_STATIC_VULKAN_FUNCTIONS=0`，`VmaVulkanFunctions` 直接传 volk 的 `vkGetInstanceProcAddr` / `vkGetDeviceProcAddr` 函数指针（不再取地址）。
+- ImGui Vulkan 后端启用 `IMGUI_IMPL_VULKAN_USE_VOLK`，`imgui` 目标不再链接 `Vulkan::Vulkan`。
+- `glslc` 降级为可选工具：根 `CMakeLists.txt` 用 `find_program(CHIKA_GLSLC_EXECUTABLE NAMES glslc)` 探测并向 `ChikaAssetPipelineTests` 透传 `CHIKA_HAS_GLSLC`；测试在缺失 `glslc` 时跳过实时 Shader 重编断言。
+- `.github/workflows/ci.yml` 不再安装 Vulkan SDK（Windows 安装步骤整体移除，Linux 去掉 `libvulkan-dev`，macOS 只保留 `ninja`）。
+
+### Reason and Architecture
+
+- 迁移前配置阶段强依赖本机 Vulkan SDK（`find_package(Vulkan REQUIRED)`），运行期强依赖 `PATH` 中的 `glslc`，导致新机器无法开箱配置。
+- `ChikaThirdParty` 让 11 个 Runtime 模块（含纯 `ChikaCore`）PUBLIC 传递 Vulkan、GLFW、Jolt、Python Embed，模块边界与链接治理都不清晰。
+- 现在 Vulkan 头文件与加载器随源码提供，引擎不再静态链接 Vulkan Loader；第三方依赖边界下沉到模块级，`ChikaCore` 只保留 fmt / nlohmann json / pybind11 头文件。
+- CPython 的 `pyconfig.h` 在 MSVC 下会通过 pragma 自动链接 `pythonXY.lib`，因此纯头文件使用 pybind11 的模块（`ChikaCore`、`ChikaFramework`）定义 `Py_NO_LINK_LIB`，避免把 libpython 传递给不嵌入 Python 的目标；真正嵌入解释器的 `ChikaScripts` 仍显式链接 `pybind11::embed`。
+
+### Verification
+
+- 在**未安装 Vulkan SDK、无 `VULKAN_SDK`、PATH 中无 `glslc`** 的机器上执行 `cmake -S . -B build-verify -G Ninja -DCMAKE_BUILD_TYPE=Debug`，配置成功（迁移前同一命令在 `find_package(Vulkan REQUIRED)` 处失败）。
+- `cmake --build build-verify --parallel 8` 全量构建通过；`ctest --test-dir build-verify -C Debug` 37/37 通过。
+- 检查链接输入：`ChikaObjectPoolTests` 只链接 `ChikaCore` + `fmt`，`ChikaJobSystemTests` 只链接 `ChikaJobs` + `ChikaProfiler`，不再传递 Vulkan / Jolt / GLFW / Python；`build.ninja` 中没有任何 `vulkan-1.lib` / `libvulkan` 链接项。
+- 本地构建反射器需要 `PYTHONUTF8=1`（CI 已设置），否则 `parser.py` 会因 GBK 解码模板失败；这与本次改动无关。
+
+### Remaining Work
+
+- 未在带真实 GPU 与 Validation Layer 的机器上验证 `ChikaEditor` / `ChikaGame` 的 volk 加载链路与 0 Validation Error（当前环境无 Vulkan 运行时）；该回归需要在具备驱动的机器或自托管 Runner 上执行。
+- `.git/modules/engine/ThirdParty/imguizmo` 的本地缓存目录仍需手动删除以回收磁盘空间。
+- P2（替换 submodule 为裁剪 Vendoring + `CPM.cmake`、引入 `CMakePresets.json`）与 P3（收敛 Python / 反射工具链）尚未实施。
+
+---
+
+## 2026-12-08 - 第三方依赖链现状分析与迁移方案文档
+
+### Changes
+
+- 新增 `docs/cmake/dev/thirdparty-dependency-migration.dev.md`，完成仓库当前第三方依赖链的全面盘点、痛点分析、主流开源引擎做法对比，以及 P0–P3 分阶段迁移计划。
+
+### Reason and Architecture
+
+- 当前依赖链同时混用 15 个 Git Submodule（`.git/modules` 约 799.40 MB，含 4 个未接入死依赖）、系统级 Vulkan SDK / `glslc` 硬前置、双套 `uv` Python 3.14 环境，以及 `ChikaThirdParty` 巨型 `INTERFACE` 目标全模块耦合，导致新机器配置与克隆成本过高。
+- 在动手重构构建系统与 RHI 加载链路前，先按仓库规范沉淀架构设计文档，明确拆解 `ChikaThirdParty`、启用 `volk` + `vulkan-headers`、以及替换 Git Submodule 的分阶段边界与验收标准。
+- 本次仅新增文档，未修改任何代码、CMake 配置或模块边界。
+
+### Verification
+
+- 基于当前仓库实际文件（`.gitmodules`、`CMakeLists.txt`、`engine/ThirdParty/CMakeLists.txt`、`engine/cmake/reflection.cmake`、`.github/workflows/ci.yml`、各 Runtime 模块 CMake）及磁盘占用统计核对文稿内容。
+- 检查 `git status` 与 `git diff --check`，确认格式无误且未改动无关文件。
+
+### Remaining Work
+
+- 确认 P2 迁移路线取舍（混合裁剪 Vendoring + `CPM.cmake` vs `vcpkg` Manifest Mode）后，按 P0 → P1 → P2 → P3 顺序分阶段实施与验证。
+
+---
+
 ## 2026-09-04 - 精简项目 README
 
 ### Changes

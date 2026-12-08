@@ -34,8 +34,16 @@ message(STATUS "[ChikaEngine] Build Benchmarks: ${CHIKA_BUILD_BENCHMARKS}")
 message(STATUS "[ChikaEngine] Enable Profiling: ${CHIKA_ENABLE_PROFILING}")
 message(STATUS "[ChikaEngine] Build Tests: ${BUILD_TESTING}")
 
+# glslc 是可选工具：缺失时运行时 Shader 重编译与相关断言被跳过，
+# 预编译的 .spv 资产与全部非渲染单测不受影响。
+find_program(CHIKA_GLSLC_EXECUTABLE NAMES glslc)
+if(CHIKA_GLSLC_EXECUTABLE)
+    message(STATUS "[ChikaEngine] Found glslc: ${CHIKA_GLSLC_EXECUTABLE}")
+else()
+    message(STATUS "[ChikaEngine] glslc not found: live shader compilation is disabled")
+endif()
+
 message(STATUS "[ChikaEngine] Bootstrapping isolated Python environment via uv...")
-# 查找本地 uv 环境
 find_program(UV_EXECUTABLE uv REQUIRED)
 execute_process(
     COMMAND ${UV_EXECUTABLE} sync --locked

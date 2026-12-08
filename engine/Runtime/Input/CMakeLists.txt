@@ -19,7 +19,8 @@ target_include_directories(${TARGET_NAME}
 target_link_libraries(${TARGET_NAME}
     PUBLIC
         ChikaCore
-        ChikaThirdParty
+        # GlfwInputBackend.h exposes GLFW types in the public API.
+        glfw
 )
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/include PREFIX "Header Files" FILES ${CORE_PUBLIC_HEADERS})

@@ -92,27 +92,20 @@ dependencies = [
 
 注意：如果本机无法获取 Python 3.14 或 uv 无法下载依赖，CMake 配置会失败。
 
-### 5. Vulkan SDK
+### 5. Vulkan（无需安装 SDK）
 
-`engine/ThirdParty/CMakeLists.txt` 中有：
+Vulkan 头文件来自 `engine/ThirdParty/vulkan-headers` 子模块（`Vulkan::Headers`），入口函数通过 `engine/ThirdParty/volk` 动态加载。
 
-```cmake
-find_package(Vulkan REQUIRED)
-```
+**配置、编译和全部非 GPU 单元测试都不需要预装 Vulkan SDK，也不需要链接 `vulkan-1.lib` / `libvulkan`。**
 
-必须安装 Vulkan SDK，并让 CMake 能找到 Vulkan。Windows 上通常需要确保安装后环境变量已生效，例如重新打开终端或 IDE。
+只有真正运行 Vulkan 后端（`ChikaEditor` / `ChikaGame`）时，才需要机器上有支持 Vulkan 的显卡驱动与运行时 Loader。
 
-运行 Vulkan 后端还需要显卡驱动支持 Vulkan。
+### 6. glslc（可选）
 
-### 6. OpenGL
+`glslc` 用于运行时把 GLSL 重新编译成 `.spv`。CMake 用 `find_program(CHIKA_GLSLC_EXECUTABLE NAMES glslc)` 探测：
 
-第三方汇总 CMake 还会执行：
-
-```cmake
-find_package(OpenGL REQUIRED)
-```
-
-因此系统需要提供 OpenGL 开发库。Windows 通常由系统 SDK/驱动提供；Linux 需要额外安装 OpenGL/Mesa 开发包。
+- 找到时，`Chika.AssetPipeline` 会执行实时 Shader 重编断言。
+- 找不到时，该断言被跳过（输出 `glslc not available: skipping live shader compilation assertions`），其余资源管线测试与预编译 `.spv` 资产不受影响。
 
 ## 由 submodule 提供的第三方库
 
@@ -129,14 +122,19 @@ find_package(OpenGL REQUIRED)
 - `pybind11`
 - `VulkanMemoryAllocator`
 - `tinygltf`
+- `Vulkan-Headers`
+- `volk`
+- `SPIRV-Reflect`
 
 这些库不需要手动分别安装，正常情况下通过 Git submodule 拉到 `engine/ThirdParty` 后由 CMake 加入构建。
 
 TinyEXR 位于 `engine/ThirdParty/tinyexr`。上游 `CMakeLists.txt` 仅用于其自身编译测试，因此 ChikaEngine 在 `engine/ThirdParty/CMakeLists.txt` 中建立 `tinyexr` / `tinyexr::tinyexr` target，编译 v3 C11 源码和仓库内置的 zstd adapter；默认不构建 TinyEXR 示例、测试、CLI 或可选 GPU backend。
 
-系统级必须安装的是 Vulkan SDK、OpenGL 开发环境、CMake、C++ 编译器、uv/Python。
+系统级必须安装的只有 CMake、C++ 编译器、uv/Python；`glslc` 为可选项。
 
-`.gitmodules` 中还保留了 `ImGuizmo`、`volk`、`Vulkan-Headers` 等子模块，但当前默认 CMake 构建没有把它们加入 `ChikaThirdParty`，也没有被当前 `engine/Runtime` 和 `engine/Editor` 构建路径使用。它们不是当前默认编译的必需项。
+`stb` 子模块是项目中 stb 头文件的唯一来源：tinygltf 通过 `TINYGLTF_NO_INCLUDE_STB_IMAGE` / `TINYGLTF_NO_INCLUDE_STB_IMAGE_WRITE` 复用 `chika_stb` 的实现，不再编译它自带的 `stb_image.h` 副本。
+
+`engine/ThirdParty/CMakeLists.txt` 不再提供统一的 `ChikaThirdParty` 接口目标；头文件库的实现按库拆分为 `chika_stb`、`chika_tinygltf`、`chika_vma` 三个静态目标，由各 Runtime 模块按需链接。
 
 ## 配置与编译
 
@@ -228,7 +226,9 @@ find_package(Python3 COMPONENTS Interpreter Development.Embed REQUIRED)
 
 ### 找不到 Vulkan
 
-`find_package(Vulkan REQUIRED)` 失败时，安装 Vulkan SDK，并重新打开终端或 IDE 让环境变量生效。
+配置与编译不再调用 `find_package(Vulkan REQUIRED)`。如果 `vulkan-headers` 或 `volk` 子模块缺失，按下面的“子模块缺失”处理即可。
+
+运行 `ChikaEditor` / `ChikaGame` 时若报 `Failed to initialize volk`，说明本机没有可用的 Vulkan Loader / 驱动，需要安装显卡驱动（或在 Linux 上安装 `libvulkan1` / `vulkan-loader`）。
 
 ### 子模块缺失
 
@@ -253,13 +253,20 @@ git submodule update --init --recursive
 - `ChikaFramework`
 - `ChikaScripts`
 
-多数 Runtime 模块都会链接 `ChikaThirdParty` 和 `ChikaCore`。其中：
+各 Runtime 模块按需声明自己的第三方依赖（不再有统一的 `ChikaThirdParty`）。其中：
 
-- `ChikaAsset` 依赖 `ChikaCore`。
-- `ChikaRender` 依赖 `ChikaCore`、`ChikaAsset`、`ChikaResource`。
-- `ChikaResource` 依赖 `ChikaCore`、`ChikaAsset`、`ChikaRender`。
+- `ChikaCore`：`fmt::fmt`、`nlohmann_json`、`pybind11::pybind11`（仅头文件）。
+- `ChikaAsset`：`tinygltf`（PUBLIC）、`chika_tinygltf`、`chika_stb`、`tinyobjloader`、`tinyexr::tinyexr`、`spirv-reflect-static`、`nlohmann_json`。
+- `ChikaPlatform` / `ChikaTime`：`glfw`（PRIVATE）；`ChikaInput`：`glfw`（PUBLIC）。
+- `ChikaRHI`：`volk::volk`、`chika_vma`（PUBLIC），`glfw`（PRIVATE）。
+- `ChikaPhysics`：Jolt（PRIVATE）。
+- `ChikaScripts`：`pybind11::embed`（PUBLIC）。
+- `ChikaFramework`：`pybind11::pybind11`（PUBLIC，仅头文件）。
+- `ChikaProject`：`nlohmann_json`（PRIVATE）。
+- `ChikaRender` 依赖 `ChikaCore`、`ChikaAsset`、`ChikaResource`、`ChikaRHI`。
+- `ChikaResource` 依赖 `ChikaCore`、`ChikaAsset`、`ChikaRHI`。
 - `ChikaFramework` 依赖 `ChikaCore`、`ChikaRender`、`ChikaResource`、`ChikaPhysics`。
 - `ChikaPhysics` 使用 Jolt，并启用反射生成。
-- `ChikaCore`、`ChikaPhysics`、`ChikaFramework` 会调用 `reflection_generator`。
+- `ChikaCore`、`ChikaAsset`、`ChikaPhysics`、`ChikaFramework` 会调用 `reflection_generator`。
 
 最终 `ChikaEngine` 静态库链接 `ChikaRuntime`，`ChikaEditor` 可执行程序链接 `ChikaEngine` 和 `ChikaRuntime`。

@@ -55,11 +55,16 @@ add_executable(ChikaAssetPipelineTests
     integration/AssetPipelineTests.cpp
 )
 target_link_libraries(ChikaAssetPipelineTests PRIVATE ChikaAsset)
+# The live shader recompile assertions only run when glslc is available.
+if(CHIKA_GLSLC_EXECUTABLE)
+    target_compile_definitions(ChikaAssetPipelineTests PRIVATE CHIKA_HAS_GLSLC=1)
+endif()
 
 add_executable(ChikaTextureLoaderTests
     unit/TextureLoaderTests.cpp
 )
-target_link_libraries(ChikaTextureLoaderTests PRIVATE ChikaAsset)
+# TextureLoaderTests writes EXR fixtures directly through the tinyexr API.
+target_link_libraries(ChikaTextureLoaderTests PRIVATE ChikaAsset tinyexr::tinyexr)
 
 add_executable(ChikaMeshLoaderTests
     unit/MeshLoaderTests.cpp
@@ -111,7 +116,8 @@ target_link_libraries(ChikaRenderPhase4Tests PRIVATE ChikaRender)
 add_executable(ChikaEnvironmentResourceTests
     unit/EnvironmentResourceTests.cpp
 )
-target_link_libraries(ChikaEnvironmentResourceTests PRIVATE ChikaRender)
+# Writes EXR fixtures directly through the tinyexr API.
+target_link_libraries(ChikaEnvironmentResourceTests PRIVATE ChikaRender tinyexr::tinyexr)
 
 add_executable(ChikaRenderGraphSkyboxPassTests
     unit/RenderGraphSkyboxPassTests.cpp

@@ -91,4 +91,7 @@ target_include_directories(imgui PUBLIC
     ${IMGUI_DIR}/backends
 )
 
-target_link_libraries(imgui PUBLIC glfw  Vulkan::Vulkan)
+# The Vulkan backend resolves entry points through volk, so ImGui does not
+# statically link the Vulkan loader either.
+target_compile_definitions(imgui PUBLIC IMGUI_IMPL_VULKAN_USE_VOLK)
+target_link_libraries(imgui PUBLIC glfw volk::volk)

@@ -16,7 +16,7 @@
 #include "ChikaEngine/shader/ShaderInterface.hpp"
 
 #include <vector>
-#include <vulkan/vulkan.h>
+#include <volk.h>
 #include <vk_mem_alloc.h>
 
 namespace ChikaEngine::Render

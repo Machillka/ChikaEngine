@@ -19,12 +19,13 @@ target_include_directories(${TARGET_NAME}
 
 target_link_libraries(${TARGET_NAME}
     PUBLIC
-        ChikaThirdParty
         ChikaCore
         ChikaProfiler
         ChikaRender
         ChikaResource
         ChikaPhysics
+        # ScriptComponent.h exposes pybind11 types in the public API.
+        pybind11::pybind11
 )
 
 reflection_generator(${TARGET_NAME})

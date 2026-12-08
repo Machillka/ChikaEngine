@@ -103,8 +103,13 @@ int main()
     if (!movedRecord || !importers.Import(database, movedRecord->guid).success)
         return 7;
     const Asset::AssetRecord* compiledShaderRecord = database.FindByPath(compiledShaderSource);
+#if defined(CHIKA_HAS_GLSLC) && CHIKA_HAS_GLSLC
+    // Live shader compilation needs the optional glslc tool.
     if (!compiledShaderRecord || !importers.Import(database, compiledShaderRecord->guid).success || !std::filesystem::exists(compiledShaderSource.string() + ".spv") || !std::filesystem::exists(Asset::ShaderReflection::SidecarPath(compiledShaderSource.string() + ".spv")))
         return 16;
+#else
+    std::cout << "glslc not available: skipping live shader compilation assertions\n";
+#endif
 
     const auto shaderPath = root / "runtime.spv";
     if (!WriteBytes(shaderPath, { 1, 2, 3, 4 }))
@@ -118,10 +123,12 @@ int main()
     if (!assets.ResolveReference(movedReference, Asset::AssetType::Unknown, "moved test asset"))
         return 24;
 
+#if defined(CHIKA_HAS_GLSLC) && CHIKA_HAS_GLSLC
     const Asset::ShaderHandle compiledShader = assets.LoadShader(compiledShaderSource.string());
     const Asset::ShaderData* compiledData = assets.GetShader(compiledShader);
     if (!compiledData || !compiledData->hasReflection || compiledData->reflection.stage != ChikaEngine::Shader::ShaderStageMask::Vertex)
         return 17;
+#endif
 
     const Asset::ShaderHandle shader = assets.LoadShaderAsync(shaderPath.string()).get();
     const Asset::AssetRecord* shaderRecord = assets.GetDatabase().FindByPath(shaderPath);

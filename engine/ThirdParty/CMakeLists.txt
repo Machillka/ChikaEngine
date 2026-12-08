@@ -1,5 +1,4 @@
 set(THIRD_PARTY_PATH "${ENGINE_ROOT_DIR}/ThirdParty")
-set(TARGET_NAME "ChikaThirdParty")
 
 # GLFW
 set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "Build GLFW examples" FORCE)
@@ -9,7 +8,19 @@ set(GLFW_INSTALL OFF CACHE BOOL "Generate GLFW install target" FORCE)
 add_subdirectory(${THIRD_PARTY_PATH}/glfw)
 
 # Vulkan
-find_package(Vulkan REQUIRED)
+# Vulkan 头文件与 volk 动态加载器随源码一起提供，配置与编译都不再需要预装 Vulkan SDK。
+set(VULKAN_HEADERS_ENABLE_TESTS OFF CACHE BOOL "Build Vulkan-Headers tests" FORCE)
+set(VULKAN_HEADERS_ENABLE_INSTALL OFF CACHE BOOL "Install Vulkan-Headers" FORCE)
+set(VULKAN_HEADERS_ENABLE_MODULE OFF CACHE BOOL "Build the Vulkan-Hpp C++20 module" FORCE)
+add_subdirectory(${THIRD_PARTY_PATH}/vulkan-headers)
+
+set(VOLK_INSTALL OFF CACHE BOOL "Create volk installation targets" FORCE)
+# Vulkan 头文件显式来自上面的 Vulkan-Headers 子模块，不走 FindVulkan / VULKAN_SDK。
+set(VOLK_PULL_IN_VULKAN OFF CACHE BOOL "Let volk discover Vulkan headers" FORCE)
+add_subdirectory(${THIRD_PARTY_PATH}/volk)
+target_link_libraries(volk PUBLIC Vulkan::Headers)
+
+set(VMA_ENABLE_INSTALL OFF CACHE BOOL "Install VulkanMemoryAllocator" FORCE)
 add_subdirectory(${THIRD_PARTY_PATH}/VulkanMemoryAllocator)
 
 # ImGui is an Editor-only dependency. Standalone Game builds do not configure
@@ -32,6 +43,7 @@ target_include_directories(nlohmann_json INTERFACE ${THIRD_PARTY_PATH}/json/incl
 add_subdirectory(${THIRD_PARTY_PATH}/objloader)
 
 # stb
+# `stb` 子模块是 stb 头文件的唯一来源（tinygltf 复用同一份实现）。
 add_library(stb INTERFACE)
 target_include_directories(stb INTERFACE ${THIRD_PARTY_PATH}/stb)
 
@@ -109,36 +121,32 @@ set(SPIRV_REFLECT_BUILD_TESTS OFF CACHE BOOL "Build the SPIRV-Reflect test suite
 set(SPIRV_REFLECT_INSTALL OFF CACHE BOOL "Install SPIRV-Reflect targets" FORCE)
 add_subdirectory(${THIRD_PARTY_PATH}/SPIRVReflect)
 
+# ---------------------------------------------------------------------------
 # Header-only wrappers with one translation unit for required implementations.
-file(GLOB THIRD_PARTY_SOURCES CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp"
-)
-add_library(ChikaThirdPartyObjects OBJECT ${THIRD_PARTY_SOURCES})
-target_link_libraries(ChikaThirdPartyObjects PRIVATE
-    stb
-    tinygltf
-    GPUOpen::VulkanMemoryAllocator
-    Vulkan::Vulkan
-)
-target_include_directories(ChikaThirdPartyObjects PRIVATE ${THIRD_PARTY_PATH})
+# Each library owns its own STATIC target so Runtime modules can link exactly
+# the implementation they need instead of a shared OBJECT injection.
+# ---------------------------------------------------------------------------
 
-# Output
-add_library(${TARGET_NAME} INTERFACE)
-target_link_libraries(${TARGET_NAME} INTERFACE
-    glfw
-    Vulkan::Vulkan
-    GPUOpen::VulkanMemoryAllocator
-    fmt::fmt
-    nlohmann_json
-    tinyobjloader
-    stb
-    tinyexr::tinyexr
-    Jolt
-    pybind11::module
-    pybind11::embed
-    tinygltf
-    spirv-reflect-static
-    $<TARGET_OBJECTS:ChikaThirdPartyObjects>
-)
+# stb_image / stb_image_write implementation.
+add_library(chika_stb STATIC "${CMAKE_CURRENT_SOURCE_DIR}/stb_impl.cpp")
+target_link_libraries(chika_stb PUBLIC stb)
+set_target_properties(chika_stb PROPERTIES FOLDER "ThirdParty")
 
-target_include_directories(${TARGET_NAME} INTERFACE ${THIRD_PARTY_PATH})
+# tinygltf implementation, reusing the chika_stb translation unit.
+add_library(chika_tinygltf STATIC "${CMAKE_CURRENT_SOURCE_DIR}/tinygltf_impl.cpp")
+target_link_libraries(chika_tinygltf PUBLIC tinygltf chika_stb)
+set_target_properties(chika_tinygltf PROPERTIES FOLDER "ThirdParty")
+
+# VulkanMemoryAllocator implementation, loaded through volk instead of the
+# statically linked Vulkan loader. The defines are PUBLIC because
+# `vk_mem_alloc.h` is included from ChikaRHI public headers.
+add_library(chika_vma STATIC "${CMAKE_CURRENT_SOURCE_DIR}/vma_Impl.cpp")
+target_link_libraries(chika_vma PUBLIC
+    GPUOpen::VulkanMemoryAllocator
+    volk::volk
+)
+target_compile_definitions(chika_vma PUBLIC
+    VMA_DYNAMIC_VULKAN_FUNCTIONS=1
+    VMA_STATIC_VULKAN_FUNCTIONS=0
+)
+set_target_properties(chika_vma PROPERTIES FOLDER "ThirdParty")

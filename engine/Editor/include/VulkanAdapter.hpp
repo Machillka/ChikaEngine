@@ -11,7 +11,7 @@
 #pragma once
 
 #include "ChikaEngine/RHIResourceHandle.hpp"
-#include <vulkan/vulkan.h>
+#include <volk.h>
 
 namespace ChikaEngine::Render
 {

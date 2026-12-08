@@ -19,6 +19,8 @@ target_link_libraries(${TARGET_NAME}
         ChikaAsset
         ChikaPlatform
         ChikaRender
+    PRIVATE
+        nlohmann_json
 )
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/include PREFIX "Header Files" FILES ${PROJECT_PUBLIC_HEADERS})
